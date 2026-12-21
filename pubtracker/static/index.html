@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pubtracker</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Pubtracker</div>
+  <div id="phase" class="phase"></div>
+  <div class="searchbox">
+    <input id="search" type="search" autocomplete="off"
+           placeholder="Ник, ID, ссылка на OpenDota / Dotabuff / Steam — или текст из заметки">
+    <div id="results" class="results hidden"></div>
+  </div>
+  <button id="loadMatchBtn" class="ghost" title="Загрузить матч по номеру">Матч по ID</button>
+  <button id="homeBtn" class="ghost">Все игроки</button>
+</header>
+<main id="main"></main>
+<aside id="drawer" class="drawer hidden"></aside>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
