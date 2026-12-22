@@ -76,18 +76,27 @@ class Api:
             p = db.player_summary(con, acc)
         p["opendota_error"] = None
         try:
-            prof = (opendota.player(acc) or {}).get("profile") or {}
-            if prof:
+            od = opendota.player(acc) or {}
+            prof = od.get("profile") or {}
+            rank = od.get("rank_tier")
+            if prof or rank:
                 with db.db() as con:
-                    db.upsert_player(con, acc, name=prof.get("personaname"), avatar=prof.get("avatarfull"))
+                    db.upsert_player(con, acc, name=prof.get("personaname"), avatar=prof.get("avatarfull"),
+                                     rank_tier=rank)
                 p["name"] = prof.get("personaname") or p["name"]
                 p["avatar"] = prof.get("avatarfull") or p["avatar"]
-            p["rank_tier"] = (opendota.player(acc) or {}).get("rank_tier") or p["rank_tier"]
+            p["rank_tier"] = rank or p["rank_tier"]
             p["top_heroes"] = opendota.player_heroes(acc)
         except opendota.OpenDotaError as e:
             p["top_heroes"] = []
             p["opendota_error"] = str(e)
         return p
+
+    @route("DELETE", r"/api/player/(\d+)")
+    def delete_player(t, m, q, body):
+        with db.db() as con:
+            db.delete_player(con, int(m[1]))
+        return {"ok": True}
 
     @route("POST", r"/api/player/(\d+)/note")
     def add_note(t, m, q, body):

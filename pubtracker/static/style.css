@@ -2,7 +2,6 @@
   --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --line: #2a313b;
   --text: #e6e9ee; --dim: #8b95a3; --accent: #d9a441;
   --ally: #4caf7a; --enemy: #e0574f; --good: #4caf7a; --bad: #e0574f;
-  --S: #e5484d; --A: #f5a524; --B: #e8d44d; --C: #6cc070; --D: #6b8fd6;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text);
@@ -55,16 +54,14 @@ h3 { margin: 18px 0 8px; font-size: 14px; color: var(--dim); text-transform: upp
 .att.good { background: var(--good); } .att.bad { background: var(--bad); }
 
 .tier { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px;
-  border-radius: 4px; font-weight: 700; font-size: 12px; color: #111; }
-.tier.S { background: var(--S); } .tier.A { background: var(--A); } .tier.B { background: var(--B); }
-.tier.C { background: var(--C); } .tier.D { background: var(--D); }
+  border-radius: 4px; font-weight: 700; font-size: 12px; color: #111; background: var(--accent); }
 .tierchip { display: inline-flex; align-items: center; gap: 4px; margin: 2px 4px 2px 0; padding: 2px 6px 2px 2px;
   background: var(--panel2); border-radius: 6px; font-size: 12px; }
-.tierbtns { display: inline-flex; gap: 3px; }
-.tierbtns button { padding: 1px 0; width: 26px; font-weight: 700; font-size: 12px; }
-.tierbtns button.on.S { background: var(--S); color: #111; } .tierbtns button.on.A { background: var(--A); color: #111; }
-.tierbtns button.on.B { background: var(--B); color: #111; } .tierbtns button.on.C { background: var(--C); color: #111; }
-.tierbtns button.on.D { background: var(--D); color: #111; }
+input.lvl { width: 58px; padding: 2px 6px; }
+button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
+button.danger:hover { background: var(--bad); color: #111; }
+.row .delplayer { visibility: hidden; border: none; padding: 0 6px; }
+.row:hover .delplayer { visibility: visible; }
 
 .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 1100px) { .teams { grid-template-columns: 1fr; } }

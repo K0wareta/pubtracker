@@ -1,4 +1,4 @@
-"""SQLite storage: players, notes, hero tiers, matches you played."""
+"""SQLite storage: players, notes, Dota Plus hero levels, matches you played."""
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS notes(
 CREATE INDEX IF NOT EXISTS notes_acc ON notes(account_id);
 CREATE TABLE IF NOT EXISTS hero_tiers(
     account_id INTEGER NOT NULL, hero_id INTEGER NOT NULL,
-    tier TEXT NOT NULL, updated_at INTEGER NOT NULL,
+    tier TEXT NOT NULL, updated_at INTEGER NOT NULL,   -- Dota Plus hero level 1..30
     PRIMARY KEY(account_id, hero_id));
 CREATE TABLE IF NOT EXISTS matches(
     match_id TEXT PRIMARY KEY,
@@ -37,9 +37,11 @@ CREATE TABLE IF NOT EXISTS match_players(
     PRIMARY KEY(match_id, slot));
 CREATE INDEX IF NOT EXISTS mp_acc ON match_players(account_id);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS hidden_players(          -- deleted by you; back on the list if met again later
+    account_id INTEGER PRIMARY KEY, hidden_at INTEGER NOT NULL);
 """
 
-TIERS = ("S", "A", "B", "C", "D")
+MAX_LEVEL = 30  # Dota Plus hero level
 
 
 def now():
@@ -104,13 +106,29 @@ def upsert_player(con, account_id, name=None, avatar=None, rank_tier=None):
     return account_id
 
 
+def unhide(con, account_id):
+    con.execute("DELETE FROM hidden_players WHERE account_id=?", (account_id,))
+
+
+def delete_player(con, account_id):
+    """Forget a player: notes, levels and attitude go, the player leaves the lists. Match history stays."""
+    account_id = clean_account(account_id)
+    if not account_id:
+        return
+    for t in ("notes", "hero_tiers", "players"):
+        con.execute(f"DELETE FROM {t} WHERE account_id=?", (account_id,))
+    con.execute("INSERT OR REPLACE INTO hidden_players(account_id, hidden_at) VALUES(?,?)", (account_id, now()))
+
+
 def set_attitude(con, account_id, attitude):
     upsert_player(con, account_id)
+    unhide(con, account_id)
     con.execute("UPDATE players SET attitude=? WHERE account_id=?", (max(-1, min(1, int(attitude))), account_id))
 
 
 def add_note(con, account_id, text, match_id=None, hero_id=None):
     upsert_player(con, account_id)
+    unhide(con, account_id)
     cur = con.execute("INSERT INTO notes(account_id, match_id, hero_id, text, created_at) VALUES(?,?,?,?,?)",
                       (account_id, match_id, hero_id, text.strip(), now()))
     return cur.lastrowid
@@ -121,12 +139,18 @@ def delete_note(con, note_id):
 
 
 def set_tier(con, account_id, hero_id, tier):
+    """tier is the Dota Plus hero level, 1..30; empty removes it."""
     upsert_player(con, account_id)
+    unhide(con, account_id)
     if tier is None or tier == "":
         con.execute("DELETE FROM hero_tiers WHERE account_id=? AND hero_id=?", (account_id, hero_id))
         return
-    if tier not in TIERS:
-        raise ValueError("tier must be one of " + ",".join(TIERS))
+    try:
+        tier = int(tier)
+    except (TypeError, ValueError):
+        raise ValueError(f"level must be 1..{MAX_LEVEL}")
+    if not 1 <= tier <= MAX_LEVEL:
+        raise ValueError(f"level must be 1..{MAX_LEVEL}")
     con.execute("""INSERT INTO hero_tiers(account_id, hero_id, tier, updated_at) VALUES(?,?,?,?)
                    ON CONFLICT(account_id, hero_id) DO UPDATE SET tier=excluded.tier, updated_at=excluded.updated_at""",
                 (account_id, hero_id, tier, now()))
@@ -150,7 +174,8 @@ def player_summary(con, account_id, exclude_match=None, full=True):
     p["notes_count"] = len(notes)
     p["last_note"] = notes[0] if notes else None
     p["tiers"] = [dict(r) for r in con.execute(
-        "SELECT hero_id, tier FROM hero_tiers WHERE account_id=? ORDER BY tier, updated_at DESC", (account_id,))]
+        "SELECT hero_id, CAST(tier AS INTEGER) AS tier FROM hero_tiers WHERE account_id=? "
+        "ORDER BY CAST(tier AS INTEGER) DESC, updated_at DESC", (account_id,))]
 
     games = [dict(r) for r in con.execute("""
         SELECT mp.match_id, mp.hero_id, mp.is_radiant, mp.kills, mp.deaths, mp.assists,
@@ -178,14 +203,17 @@ def list_players(con, limit=60):
     """Players worth showing on the home screen: noted or rated first, then recently met."""
     me = get_me(con)
     ids = [r[0] for r in con.execute("""
-        SELECT account_id, max(t) AS t FROM (
+        SELECT x.account_id, max(x.t) AS t FROM (
             SELECT account_id, created_at AS t FROM notes
             UNION ALL SELECT account_id, updated_at FROM hero_tiers
             UNION ALL SELECT account_id, updated_at FROM players WHERE attitude != 0
             UNION ALL SELECT mp.account_id, coalesce(m.ended_at, m.started_at)
-                FROM match_players mp JOIN matches m USING(match_id) WHERE mp.account_id IS NOT NULL)
-        WHERE account_id IS NOT NULL AND account_id != coalesce(?, -1)
-        GROUP BY account_id ORDER BY t DESC LIMIT ?""", (me, limit))]
+                FROM match_players mp JOIN matches m USING(match_id) WHERE mp.account_id IS NOT NULL
+        ) x LEFT JOIN hidden_players h ON h.account_id = x.account_id
+        WHERE x.account_id IS NOT NULL AND x.account_id != coalesce(?, -1)
+        GROUP BY x.account_id
+        HAVING max(x.t) > coalesce(max(h.hidden_at), 0)
+        ORDER BY t DESC LIMIT ?""", (me, limit))]
     return [player_summary(con, a, full=False) for a in ids]
 
 
@@ -196,6 +224,7 @@ def search_local(con, q, limit=20):
             SELECT account_id FROM players WHERE name LIKE ?
             UNION SELECT account_id FROM match_players WHERE name LIKE ? AND account_id IS NOT NULL
             UNION SELECT account_id FROM notes WHERE text LIKE ?)
+        WHERE account_id NOT IN (SELECT account_id FROM hidden_players)
         LIMIT ?""", (like, like, like, limit))]
     return [player_summary(con, a, full=False) for a in ids]
 

@@ -23,6 +23,8 @@ DEFAULTS = {
     "dota_path": None,    # .../steamapps/common/dota 2 beta/game/dota
     "browser": None,      # command for the window; auto-detected when empty
     "auto_open": True,    # open the window by itself at draft and after the match
+    "screen_ocr": True,   # read nicknames from the loading and draft screens
+    "logwatch_experiment": False,   # look for lobby ids in console.log / rich presence (does not work)
 }
 
 STEAM_ROOTS = [

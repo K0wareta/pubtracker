@@ -1,6 +1,6 @@
 "use strict";
 
-const TIERS = ["S", "A", "B", "C", "D"];
+const MAX_LEVEL = 30;      // Dota Plus hero level
 const RANKS = ["", "Herald", "Guardian", "Crusader", "Archon", "Legend", "Ancient", "Divine", "Immortal"];
 const PHASES = { idle: "Ожидание матча", draft: "Драфт", ingame: "Идёт игра", post: "Матч окончен" };
 
@@ -67,14 +67,16 @@ function encBadge(e) {
 }
 
 function tierChips(tiers) {
-  return (tiers || []).map((t) => `<span class="tierchip"><span class="tier ${t.tier}">${t.tier}</span>${esc(heroName(t.hero_id))}</span>`).join("");
+  return (tiers || []).map((t) => `<span class="tierchip" title="уровень Dota+"><span class="tier">${t.tier}</span>${esc(heroName(t.hero_id))}</span>`).join("");
 }
 
-function tierButtons(acc, heroId, current) {
-  return `<span class="tierbtns" data-acc="${acc}" data-hero="${heroId}">` +
-    TIERS.map((t) => `<button class="${t} ${current === t ? "on" : ""}" data-tier="${t}" title="тир ${t} на ${esc(heroName(heroId))}">${t}</button>`).join("") +
-    `</span>`;
+// Dota Plus hero level: saved on change, empty removes it
+function levelInput(acc, heroId, current) {
+  return `<input type="number" class="lvl" min="1" max="${MAX_LEVEL}" placeholder="ур." value="${current ?? ""}"
+    data-acc="${acc}" data-hero="${heroId}" title="уровень Dota+ на ${esc(heroName(heroId))} (1–${MAX_LEVEL})">`;
 }
+
+const delPlayerBtn = (acc) => `<button class="del ghost delplayer" data-delplayer="${acc}" title="удалить игрока">✕</button>`;
 
 function attButtons(acc, a) {
   return `<span class="attbtns" data-acc="${acc}">
@@ -135,7 +137,7 @@ function setMain(key, html) {
 async function renderHome() {
   const data = await api("/api/home");
   const key = "home:" + JSON.stringify(data);
-  const players = data.players.map((p) => playerRow(p)).join("") || `<div class="empty">Пока никого. Заметки появятся после первого матча.</div>`;
+  const players = data.players.map((p) => playerRow(p, delPlayerBtn(p.account_id))).join("") || `<div class="empty">Пока никого. Заметки появятся после первого матча.</div>`;
   const matches = data.matches.map((m) => {
     const won = m.radiant_win === null || m.my_radiant === null ? "" : (m.radiant_win == m.my_radiant ? "победа" : "поражение");
     const st = { live: "идёт", ended: "ждём OpenDota", ready: "", notfound: "нет в OpenDota" }[m.status] || m.status;
@@ -160,15 +162,15 @@ async function renderDraft() {
       const p = await api(`/api/search?q=${acc}`).then((r) => r.ref).catch(() => null);
       return playerRow(p || { account_id: acc }, `<span class="badge">${esc(c.source)}</span>`);
     }));
-    candHtml = `<h3>Возможно, в этом лобби (эксперимент)</h3><div class="card">${rows.join("")}</div>`;
+    candHtml = `<h3>Нашёл на экране</h3><div class="card">${rows.join("")}</div>`;
   }
   const home = await api("/api/home");
   const noted = home.players.filter((p) => p.notes_count || p.tiers.length || p.attitude);
   const key = "draft:" + state.phase + JSON.stringify(cands) + JSON.stringify(noted);
   const changed = setMain(key, `
     <div class="banner"><b>${state.phase === "draft" ? "Матч найден." : "Матч идёт."}</b>
-      Dota не сообщает, кто в лобби, поэтому найди игрока по нику из загрузочного экрана в строке поиска сверху.
-      После игры все 10 игроков подтянутся сами.</div>
+      Pubtracker читает ники с экрана загрузки и драфта и ищет их среди тех, о ком у тебя есть данные.
+      Держи Dota на экране; кого не нашлось — ищи по нику в строке сверху. После игры все 10 игроков подтянутся сами.</div>
     ${candHtml}
     <h3>С заметками</h3>
     <div class="card">${noted.map((p) => playerRow(p)).join("") || `<div class="empty">Заметок пока нет.</div>`}</div>`);
@@ -245,7 +247,7 @@ function pcard(r) {
     ${p.last_note ? `<div class="lastnote"><span class="dim small">${ago(p.last_note.created_at)}:</span> ${esc(p.last_note.text)}</div>` : ""}
     ${p.tiers && p.tiers.length ? `<div style="margin-top:6px">${tierChips(p.tiers)}</div>` : ""}
     <div class="controls">
-      <span class="dim small">Тир на ${esc(heroName(r.hero_id))}:</span> ${tierButtons(acc, r.hero_id, tier && tier.tier)}
+      <span class="dim small">Dota+ на ${esc(heroName(r.hero_id))}:</span> ${levelInput(acc, r.hero_id, tier && tier.tier)}
       ${attButtons(acc, p.attitude || 0)}
     </div>
     <div class="notebox">
@@ -273,7 +275,6 @@ async function openPlayer(acc) {
   try { p = await api(`/api/player/${acc}`); } catch (e) { d.innerHTML += `<div class="empty">${esc(e.message)}</div>`; return; }
   if (drawerId !== acc) return;
   const steam64 = (BigInt(acc) + 76561197960265728n).toString();
-  const tiersBy = Object.fromEntries(TIERS.map((t) => [t, p.tiers.filter((x) => x.tier === t)]));
   const tierMap = Object.fromEntries(p.tiers.map((t) => [t.hero_id, t.tier]));
   const e = p.encounters;
   d.innerHTML = `
@@ -286,7 +287,8 @@ async function openPlayer(acc) {
           <a href="https://stratz.com/players/${acc}" target="_blank">STRATZ</a>
           <a href="https://steamcommunity.com/profiles/${steam64}" target="_blank">Steam</a></div></div></div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${attButtons(acc, p.attitude)}
-      <span class="dim small">${e.total ? `Встречались ${e.total}: в команде ${e.with} (побед ${e.won_with}), против ${e.against} (побед ${e.won_against})` : "Раньше не встречались"}</span></div>
+      <span class="dim small grow">${e.total ? `Встречались ${e.total}: в команде ${e.with} (побед ${e.won_with}), против ${e.against} (побед ${e.won_against})` : "Раньше не встречались"}</span>
+      <button class="danger" data-delplayer="${acc}" title="стереть заметки, уровни и отношение; убрать из списка">Удалить игрока</button></div>
 
     <h3>Комментарии</h3>
     <textarea rows="2" data-note="${acc}" placeholder="Новый комментарий… (Ctrl+Enter)"></textarea>
@@ -294,18 +296,18 @@ async function openPlayer(acc) {
     ${p.notes.map((n) => `<div class="note"><div class="meta"><span>${ago(n.created_at)}${n.hero_id ? " · " + esc(heroName(n.hero_id)) : ""}${n.match_id ? ` · <a href="#" data-match="${n.match_id}">матч ${n.match_id}</a>` : ""}</span>
       <button class="del" data-delnote="${n.id}" title="удалить">✕</button></div>${esc(n.text)}</div>`).join("") || `<div class="dim small">Комментариев пока нет.</div>`}
 
-    <h3>Тиры героев</h3>
-    ${TIERS.map((t) => tiersBy[t].length ? `<div class="tiergroup"><span class="tier ${t}">${t}</span><div>${tiersBy[t].map((x) =>
-      `<span class="tierchip">${heroImg(x.hero_id, "hero sm")}${esc(heroName(x.hero_id))}
-        <button class="del ghost" style="border:none;padding:0 2px" data-untier="${x.hero_id}" title="убрать">✕</button></span>`).join("")}</div></div>` : "").join("")
-      || `<div class="dim small">Тиров пока нет.</div>`}
+    <h3>Уровни Dota+</h3>
+    <div>${p.tiers.map((x) => `<span class="tierchip"><span class="tier">${x.tier}</span>${heroImg(x.hero_id, "hero sm")}${esc(heroName(x.hero_id))}
+        <button class="del ghost" style="border:none;padding:0 2px" data-untier="${x.hero_id}" title="убрать">✕</button></span>`).join("")
+      || `<div class="dim small">Уровней пока нет.</div>`}</div>
     <div class="addtier"><input list="herolist" id="tierHero" placeholder="Герой…">
-      <span class="tierbtns" data-acc="${acc}" data-hero-input>${TIERS.map((t) => `<button class="${t}" data-tier="${t}">${t}</button>`).join("")}</span></div>
+      <input type="number" class="lvl" id="tierLevel" min="1" max="${MAX_LEVEL}" placeholder="ур.">
+      <button data-addlevel="${acc}">Добавить</button></div>
 
     <h3>Чаще всего играет ${p.opendota_error ? `<span class="small">(${esc(p.opendota_error)})</span>` : ""}</h3>
     ${(p.top_heroes || []).map((h) => `<div class="tophero">${heroImg(h.hero_id, "hero sm")}
       <div class="grow ellipsis">${esc(heroName(h.hero_id))} <span class="dim small">${h.games} игр · ${Math.round(100 * h.win / h.games)}%</span></div>
-      ${tierButtons(acc, h.hero_id, tierMap[h.hero_id])}</div>`).join("") || `<div class="dim small">Нет данных (профиль скрыт или OpenDota недоступен).</div>`}
+      ${levelInput(acc, h.hero_id, tierMap[h.hero_id])}</div>`).join("") || `<div class="dim small">Нет данных (профиль скрыт или OpenDota недоступен).</div>`}
 
     <h3>Ваши матчи</h3>
     ${p.games.map((g) => `<div class="row" data-match="${g.match_id}">${heroImg(g.hero_id, "hero sm")}
@@ -343,10 +345,21 @@ async function saveNote(acc) {
   await refreshAfterChange(Number(acc));
 }
 
-async function setTier(acc, heroId, tier, current) {
-  await api(`/api/player/${acc}/tier`, { method: "PUT", body: { hero_id: heroId, tier: current === tier ? null : tier } });
-  toast(current === tier ? "Тир убран" : `${heroName(heroId)}: тир ${tier}`);
+async function setTier(acc, heroId, level) {
+  if (level !== null && !(level >= 1 && level <= MAX_LEVEL)) return toast(`Уровень Dota+ — от 1 до ${MAX_LEVEL}`);
+  await api(`/api/player/${acc}/tier`, { method: "PUT", body: { hero_id: heroId, tier: level } });
+  toast(level === null ? "Уровень убран" : `${heroName(heroId)}: ${level} уровень Dota+`);
   await refreshAfterChange(Number(acc));
+}
+
+async function deletePlayer(acc) {
+  let name = "#" + acc;
+  try { name = (await api(`/api/search?q=${acc}`)).ref?.name || name; } catch (e) { /* keep id */ }
+  if (!confirm(`Удалить игрока ${name}?\nЗаметки, уровни Dota+ и 👍/👎 сотрутся. Матчи останутся; встретишь его снова — он вернётся в список.`)) return;
+  await api(`/api/player/${acc}`, { method: "DELETE" });
+  toast(`${name} удалён`);
+  if (drawerId === acc) closeDrawer();
+  await refreshAfterChange();
 }
 
 document.addEventListener("click", async (ev) => {
@@ -362,18 +375,13 @@ document.addEventListener("click", async (ev) => {
       await api(`/api/note/${el.dataset.delnote}`, { method: "DELETE" });
       return refreshAfterChange(drawerId);
     }
-    if (el.dataset.untier) return setTier(drawerId, Number(el.dataset.untier), null, null);
-    if (el.dataset.tier) {
-      const box = el.closest(".tierbtns");
-      const acc = Number(box.dataset.acc);
-      let heroId = box.dataset.hero ? Number(box.dataset.hero) : null;
-      if (box.dataset.heroInput !== undefined) {
-        const name = $("#tierHero").value.trim().toLowerCase();
-        const h = heroList.find((x) => x.name.toLowerCase() === name) || heroList.find((x) => x.name.toLowerCase().startsWith(name));
-        if (!name || !h) return toast("Выбери героя из списка");
-        heroId = h.id;
-      }
-      return setTier(acc, heroId, el.dataset.tier, el.classList.contains("on") ? el.dataset.tier : null);
+    if (el.dataset.delplayer) { ev.stopPropagation(); return deletePlayer(Number(el.dataset.delplayer)); }
+    if (el.dataset.untier) return setTier(drawerId, Number(el.dataset.untier), null);
+    if (el.dataset.addlevel) {
+      const name = $("#tierHero").value.trim().toLowerCase();
+      const h = heroList.find((x) => x.name.toLowerCase() === name) || heroList.find((x) => x.name.toLowerCase().startsWith(name));
+      if (!name || !h) return toast("Выбери героя из списка");
+      return setTier(Number(el.dataset.addlevel), h.id, Number($("#tierLevel").value));
     }
     if (el.dataset.att) {
       const acc = Number(el.closest(".attbtns").dataset.acc);
@@ -392,6 +400,13 @@ document.addEventListener("click", async (ev) => {
   } catch (e) {
     toast("Ошибка: " + e.message);
   }
+});
+
+document.addEventListener("change", (ev) => {
+  const el = ev.target;
+  if (!el.classList.contains("lvl") || !el.dataset.hero) return;
+  const v = el.value.trim();
+  setTier(Number(el.dataset.acc), Number(el.dataset.hero), v === "" ? null : Number(v)).catch((e) => toast("Ошибка: " + e.message));
 });
 
 document.addEventListener("input", (ev) => {

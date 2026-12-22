@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import config, db
 from .logwatch import LogWatcher
+from .screenwatch import ScreenWatcher
 from .server import serve
 from .tracker import Tracker
 
@@ -58,7 +59,10 @@ def main():
         return
     db.init()
     tracker = Tracker(cfg)
-    LogWatcher(tracker, cfg.get("dota_path")).start()
+    if cfg.get("screen_ocr"):
+        ScreenWatcher(tracker).start()
+    if cfg.get("logwatch_experiment"):
+        LogWatcher(tracker, cfg.get("dota_path")).start()
     try:
         httpd = serve(tracker, cfg["port"])
     except OSError as e:
